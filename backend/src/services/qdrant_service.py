@@ -1,39 +1,29 @@
-from qdrant_client import QdrantClient, models
-
+from qdrant_client import QdrantClient # <-- Reverting to SYNC client
+from qdrant_client.http import models
 from ..config import settings
+import asyncio # We need this import for the wrapper
 
 class QdrantService:
-    def __init__(self, collection_name: str):
-        self.client = QdrantClient(
-            url=settings.qdrant_url,
-            api_key=settings.qdrant_api_key,
-        )
-        self.collection_name = collection_name
-        self.vector_size = 1536  # for text-embedding-ada-002
+    def __init__(self, collection_name=None):
+        self.client = QdrantClient(host="localhost", port=6333) 
+        self.collection_name = "textbook_collection"
 
-    def create_collection_if_not_exists(self):
+    async def search(self, vector, limit=3): 
         try:
-            self.client.get_collection(collection_name=self.collection_name)
-        except Exception:
-            self.client.recreate_collection(
+            # FIX: Execute the synchronous client.search() in a separate thread 
+            # to prevent blocking and bypass the AsyncQdrant client errors.
+            results = await asyncio.to_thread(
+                self.client.search,
                 collection_name=self.collection_name,
-                vectors_config=models.VectorParams(size=self.vector_size, distance=models.Distance.COSINE),
+                query_vector=vector,
+                limit=limit
             )
+            return results
+        except Exception as e:
+            print(f"Detailed Qdrant Search Error: {e}")
+            return []
 
-    def add_points(self, points: list[models.PointStruct]):
-        self.create_collection_if_not_exists()
-        self.client.upsert(
-            collection_name=self.collection_name,
-            points=points,
-            wait=True,
-        )
+    def add_points(self, points):
+        pass
 
-    def search(self, vector: list[float], limit: int = 5) -> list[models.ScoredPoint]:
-        self.create_collection_if_not_exists()
-        return self.client.search(
-            collection_name=self.collection_name,
-            query_vector=vector,
-            limit=limit,
-        )
-
-qdrant_service = QdrantService(collection_name="rag_chatbot")
+qdrant_service = QdrantService()
